@@ -1,0 +1,197 @@
+C:\Users\User\Task.Managment2.Project\backend>.venv\Scripts\python.exe -m pytest -v
+=============================================================== test session starts ===============================================================
+platform win32 -- Python 3.14.6, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\User\Task.Managment2.Project\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\User\Task.Managment2.Project\backend
+plugins: anyio-4.14.2, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 12 items
+
+tests/test_auth.py::test_register_user PASSED                                                                                                [  8%]
+tests/test_auth.py::test_register_duplicate_email PASSED                                                                                     [ 16%]
+tests/test_auth.py::test_login_success PASSED                                                                                                [ 25%]
+tests/test_auth.py::test_login_invalid_password PASSED                                                                                       [ 33%]
+tests/test_auth.py::test_get_me PASSED                                                                                                       [ 41%]
+tests/test_auth.py::test_refresh_token PASSED                                                                                                [ 50%]
+tests/test_auth.py::test_logout PASSED                                                                                                       [ 58%]
+tests/test_permissions.py::test_permission_enforcement FAILED                                                                                [ 66%]
+tests/test_projects.py::test_project_crud FAILED                                                                                             [ 75%]
+tests/test_tasks.py::test_task_full_workflow FAILED                                                                                          [ 83%]
+tests/test_workspaces.py::test_workspace_crud_and_members FAILED                                                                             [ 91%]
+tests/test_ws.py::test_websocket_unauthorized PASSED                                                                                         [100%]
+
+==================================================================== FAILURES =====================================================================
+___________________________________________________________ test_permission_enforcement ___________________________________________________________
+
+client = <httpx.AsyncClient object at 0x00000191BF8FF460>
+
+    @pytest.mark.asyncio
+    async def test_permission_enforcement(client: AsyncClient):
+        # Register Admin user
+        await client.post("/auth/register", json={
+            "email": "admin_user@example.com",
+            "password": "Password123!",
+            "full_name": "Admin User"
+        })
+        admin_login = await client.post("/auth/login", json={"email": "admin_user@example.com", "password": "Password123!"})
+        admin_token = admin_login.json()["access_token"]
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+        # Admin creates workspace
+        ws_res = await client.post("/workspaces", json={"name": "Restricted Workspace"}, headers=admin_headers)
+        ws_id = ws_res.json()["id"]
+
+        # Register Outsider user
+        await client.post("/auth/register", json={
+            "email": "outsider@example.com",
+            "password": "Password123!",
+            "full_name": "Outsider User"
+        })
+        outsider_login = await client.post("/auth/login", json={"email": "outsider@example.com", "password": "Password123!"})
+        outsider_token = outsider_login.json()["access_token"]
+        outsider_headers = {"Authorization": f"Bearer {outsider_token}"}
+
+        # Outsider tries to access restricted workspace details -> 403 Forbidden
+        get_res = await client.get(f"/workspaces/{ws_id}", headers=outsider_headers)
+        assert get_res.status_code == 403
+
+        # Outsider tries to update workspace -> 403 Forbidden
+        patch_res = await client.patch(f"/workspaces/{ws_id}", json={"name": "Hacked Workspace"}, headers=outsider_headers)
+>       assert patch_res.status_code == 403
+E       assert 422 == 403
+E        +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+
+tests\test_permissions.py:36: AssertionError
+________________________________________________________________ test_project_crud ________________________________________________________________
+
+client = <httpx.AsyncClient object at 0x00000191BFB80B50>
+
+    @pytest.mark.asyncio
+    async def test_project_crud(client: AsyncClient):
+        # Setup User & Workspace
+        await client.post("/auth/register", json={
+            "email": "pm@example.com",
+            "password": "Password123!",
+            "full_name": "Project Manager"
+        })
+        login_res = await client.post("/auth/login", json={
+            "email": "pm@example.com",
+            "password": "Password123!"
+        })
+        token = login_res.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        ws_res = await client.post("/workspaces", json={
+            "name": "PM Workspace"
+        }, headers=headers)
+        ws_id = ws_res.json()["id"]
+
+        # Create Project
+        proj_res = await client.post(f"/workspaces/{ws_id}/projects", json={
+            "name": "Backend v1",
+            "description": "API Development",
+            "color": "#10B981"
+        }, headers=headers)
+>       assert proj_res.status_code == 201
+E       assert 422 == 201
+E        +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+
+tests\test_projects.py:30: AssertionError
+_____________________________________________________________ test_task_full_workflow _____________________________________________________________
+
+client = <httpx.AsyncClient object at 0x00000191BFB82B50>
+
+    @pytest.mark.asyncio
+    async def test_task_full_workflow(client: AsyncClient):
+        # Setup User, Workspace, Project, Board
+        await client.post("/auth/register", json={
+            "email": "dev@example.com",
+            "password": "Password123!",
+            "full_name": "Dev User"
+        })
+        login_res = await client.post("/auth/login", json={
+            "email": "dev@example.com",
+            "password": "Password123!"
+        })
+        token = login_res.json()["access_token"]
+        user_id = login_res.json()["user"]["id"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        ws_res = await client.post("/workspaces", json={"name": "Dev Workspace"}, headers=headers)
+        ws_id = ws_res.json()["id"]
+
+        proj_res = await client.post(f"/workspaces/{ws_id}/projects", json={"name": "Sprint 1"}, headers=headers)
+>       proj_id = proj_res.json()["id"]
+                  ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'id'
+
+tests\test_tasks.py:24: KeyError
+_________________________________________________________ test_workspace_crud_and_members _________________________________________________________
+
+client = <httpx.AsyncClient object at 0x00000191BFC4E7B0>
+
+    @pytest.mark.asyncio
+    async def test_workspace_crud_and_members(client: AsyncClient):
+        # Register Owner
+        reg_owner = await client.post("/auth/register", json={
+            "email": "owner@example.com",
+            "password": "Password123!",
+            "full_name": "Workspace Owner"
+        })
+        assert reg_owner.status_code == 201
+
+        login_owner = await client.post("/auth/login", json={
+            "email": "owner@example.com",
+            "password": "Password123!"
+        })
+        owner_token = login_owner.json()["access_token"]
+        headers = {"Authorization": f"Bearer {owner_token}"}
+
+        # Register Member
+        await client.post("/auth/register", json={
+            "email": "member@example.com",
+            "password": "Password123!",
+            "full_name": "Workspace Member"
+        })
+
+        # Create Workspace
+        ws_res = await client.post("/workspaces", json={
+            "name": "Engineering Team",
+            "description": "Dev Workspace"
+        }, headers=headers)
+        assert ws_res.status_code == 201
+        ws_data = ws_res.json()
+        ws_id = ws_data["id"]
+        assert ws_data["name"] == "Engineering Team"
+
+        # List Workspaces
+        list_res = await client.get("/workspaces", headers=headers)
+        assert list_res.status_code == 200
+        assert len(list_res.json()) >= 1
+
+        # Get Workspace Detail
+        get_res = await client.get(f"/workspaces/{ws_id}", headers=headers)
+        assert get_res.status_code == 200
+        assert get_res.json()["id"] == ws_id
+
+        # Update Workspace
+        patch_res = await client.patch(f"/workspaces/{ws_id}", json={
+            "name": "Engineering & Product"
+        }, headers=headers)
+>       assert patch_res.status_code == 200
+E       assert 422 == 200
+E        +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+
+tests\test_workspaces.py:52: AssertionError
+================================================================ warnings summary =================================================================
+tests/test_ws.py::test_websocket_unauthorized
+  C:\Users\User\Task.Managment2.Project\backend\tests\test_ws.py:9: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================================================= short test summary info =============================================================
+FAILED tests/test_permissions.py::test_permission_enforcement - assert 422 == 403
+FAILED tests/test_projects.py::test_project_crud - assert 422 == 201
+FAILED tests/test_tasks.py::test_task_full_workflow - KeyError: 'id'
+FAILED tests/test_workspaces.py::test_workspace_crud_and_members - assert 422 == 200
+================================================ 4 failed, 8 passed, 1 warning in 60.57s (0:01:00) ================================================
